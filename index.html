@@ -12,4 +12,52 @@ function parseT(x){return new Date(x.slice(0,4)+'-'+x.slice(4,6)+'-'+x.slice(6,8
 function updateEPG(){if(!window.cur||errimg.style.display=='block'||v.paused){epg.style.display='none';return}let list=progs[window.cur[4]]||progs[Object.keys(progs).find(k=>k.toLowerCase().replace(/[^a-z0-9]/g,'')==window.cur[0].toLowerCase().replace(/[^a-z0-9]/g,''))];epg.style.display=list?'block':'none';if(!list)return;let now=new Date(),i=list.findIndex(p=>p.s<=now&&now<p.e);if(i<0){epg.textContent='Sem guia para este canal';return}let a=list[i],b=list[i+1],pct=Math.round((now-a.s)/(a.e-a.s)*100);epg.style.display='block';epg.innerHTML='● AGORA — <b>'+a.t+'</b> ('+a.s.toLocaleTimeString([],{hour:"2-digit",minute:"2-digit"})+'–'+a.e.toLocaleTimeString([],{hour:"2-digit",minute:"2-digit"})+')<div style="background:#ffffff33;height:6px;border-radius:3px;margin:8px 0"><div style="background:#fff;height:6px;border-radius:3px;width:'+pct+'%"></div></div>'+(b?'A seguir: '+b.t+' às '+b.s.toLocaleTimeString([],{hour:"2-digit",minute:"2-digit"}):'')}
 v.onerror=()=>{if(window._played){try{v.play()}catch(e){}return}if(window.cur&&(window.cur[2]=='Rádios'||window.cur[0].startsWith('Rádio')))return;errimg.style.display='block';v.style.display='none';v.classList.add('hide'); epg.style.display='none';official.style.display='block';official.innerHTML='⚠️ Erro neste canal.'+(window.cur&&window.cur[5]?' <a href="'+window.cur[5]+'" target=_blank style="color:#fff;font-weight:bold">Abrir site oficial ↗</a>':'')};
 loadEPG();
+
+
+/* Chromecast / Android TV: Google Cast SDK, Default Media Receiver (sem canais pagos) */
+(function(){
+var btn=document.createElement('button'),st=document.createElement('div');
+btn.id='castbtn';btn.type='button';
+btn.textContent='📺 Transmitir para Chromecast / Android TV';
+btn.style.cssText='justify-content:center;background:#2563eb;color:#fff;font-weight:700;margin-top:8px';
+st.id='caststatus';st.style.cssText='color:#9ca3af;font-size:13px;margin:6px 2px';
+st.textContent='Cast: a verificar disponibilidade… (Chrome/Edge, mesma rede Wi-Fi da TV)';
+v.after(st);v.after(btn);
+var ctx=null;
+function say(m){st.textContent='Cast: '+m}
+function typeOf(u){u=u.split('?')[0].toLowerCase();if(u.endsWith('.mpd'))return 'application/dash+xml';if(u.endsWith('.m3u8'))return 'application/x-mpegurl';if(u.endsWith('.mp3'))return 'audio/mpeg';if(u.endsWith('.aac'))return 'audio/aac';if(u.endsWith('.m4a'))return 'audio/mp4';return 'video/mp4'}
+function session(){return ctx&&ctx.getCurrentSession()}
+function loadCast(){
+var s=session();if(!s)return Promise.reject(new Error('sem sessão Cast'));
+if(!window.cur||!cur[1]){say('escolhe primeiro um canal.');return Promise.resolve()}
+var mi=new chrome.cast.media.MediaInfo(cur[1],typeOf(cur[1]));
+mi.streamType=chrome.cast.media.StreamType.LIVE;
+mi.metadata=new chrome.cast.media.GenericMediaMetadata();
+mi.metadata.title=cur[0];mi.metadata.subtitle='devlabio TV • Ao vivo';
+if(cur[3]&&cur[3].startsWith('https://'))mi.metadata.images=[new chrome.cast.Image(cur[3])];
+var dev=(s.getCastDevice()&&s.getCastDevice().friendlyName)||'Chromecast';
+say('a enviar '+cur[0]+' para '+dev+'…');
+return s.loadMedia(new chrome.cast.media.LoadRequest(mi)).then(function(){try{v.pause()}catch(e){}say('a transmitir '+cur[0]+' em '+dev+'. Toca noutro canal para mudar também na TV.')}).catch(function(e){say('a TV recusou este stream ('+((e&&e.code)||e)+'). Pode ser CORS, cabeçalhos/Referer exigidos, DRM, bloqueio geográfico ou formato não suportado pelo recetor. Experimenta outro canal.')});
+}
+btn.onclick=function(){
+if(!window.cur){say('escolhe primeiro um canal.');return}
+if(session()){loadCast();return}
+if(ctx){say('a procurar Chromecast/Android TV na rede…');ctx.requestSession().then(loadCast).catch(function(e){say('nenhum dispositivo escolhido ou Cast indisponível ('+((e&&e.code)||e)+'). Confirma Chrome/Edge, HTTPS e a mesma rede Wi-Fi da TV.')});return}
+if(v.remote&&v.remote.prompt){v.remote.prompt().catch(function(){say('indisponível neste navegador. Usa Chrome/Edge na mesma rede Wi-Fi da TV.')});return}
+say('indisponível neste navegador. Usa Chrome/Edge na mesma rede Wi-Fi da TV.');
+};
+var origPlay=play;
+play=function(c){origPlay(c);if(session())setTimeout(loadCast,400);else say('pronto: toca no botão Cast para enviar '+(c?c[0]:'o canal')+' para a TV.')};
+window.__onGCastApiAvailable=function(ok){
+if(!ok||!window.cast||!cast.framework){say('SDK Cast indisponível neste navegador. Usa Chrome/Edge na mesma rede Wi-Fi da TV.');return}
+ctx=cast.framework.CastContext.getInstance();
+ctx.setOptions({receiverApplicationId:chrome.cast.media.DEFAULT_MEDIA_RECEIVER_APP_ID,autoJoinPolicy:chrome.cast.AutoJoinPolicy.ORIGIN_SCOPED});
+ctx.addEventListener(cast.framework.CastContextEventType.SESSION_STATE_CHANGED,function(e){if(e.sessionState===cast.framework.SessionState.SESSION_ENDED)say('sessão terminada.')});
+say('pronto. Escolhe um canal e toca no botão Cast.');
+};
+var sc=document.createElement('script');
+sc.src='https://www.gstatic.com/cv/js/sender/v1/cast_sender.js?loadCastFramework=1';
+sc.onerror=function(){say('não foi possível carregar o SDK Cast (rede ou bloqueador).')};
+document.head.appendChild(sc);
+})();
 </script></html>
